@@ -10,25 +10,22 @@ import threading
 from flask import Flask
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-# ===== НАСТРОЙКИ (из переменных окружения) =====
-TOKEN = os.environ.get('TELEGRAM_TOKEN' )
-ADMIN_ID = int(os.environ.get('ADMIN_ID' ))
+# ===== НАСТРОЙКИ =====
+TOKEN = os.environ.get('TELEGRAM_TOKEN', '8609330524:AAHoNUlMfoi6qeITJnw5o_NEwo5HPO3oEM8')
+ADMIN_ID = int(os.environ.get('ADMIN_ID', 5708153771))
 
-# Папки для хранения
 PHOTO_FOLDER = 'photos'
 os.makedirs(PHOTO_FOLDER, exist_ok=True)
 
-# Файлы для баз данных
 PHOTO_DB_FILE = 'photo_db.json'
 CAPTION_DB_FILE = 'caption_db.json'
 USER_STATE_FILE = 'user_state.json'
-USERS_DB_FILE = 'users_db.json'  # Новая база пользователей
+USERS_DB_FILE = 'users_db.json'
 
-# ===== Flask =====
 app = Flask(__name__)
 
 # ==========================================
-# ===== РАБОТА С БАЗОЙ ФОТО =====
+# ===== БАЗЫ ДАННЫХ =====
 # ==========================================
 def load_photo_db():
     if os.path.exists(PHOTO_DB_FILE):
@@ -51,9 +48,6 @@ def add_photo_to_db(filename):
     })
     save_photo_db(db)
 
-# ==========================================
-# ===== РАБОТА С БАЗОЙ ПОДПИСЕЙ =====
-# ==========================================
 def load_caption_db():
     if os.path.exists(CAPTION_DB_FILE):
         try:
@@ -79,9 +73,6 @@ def get_all_captions():
     db = load_caption_db()
     return [item['caption'] for item in db]
 
-# ==========================================
-# ===== РАБОТА С БАЗОЙ ПОЛЬЗОВАТЕЛЕЙ (НОВАЯ) =====
-# ==========================================
 def load_users_db():
     if os.path.exists(USERS_DB_FILE):
         try:
@@ -96,12 +87,10 @@ def save_users_db(users_dict):
         json.dump(users_dict, f, ensure_ascii=False, indent=2)
 
 def register_user(user_id, first_name, username=None):
-    """Регистрирует нового пользователя или обновляет информацию о существующем"""
     users = load_users_db()
     user_key = str(user_id)
     
     if user_key not in users:
-        # Новый пользователь
         users[user_key] = {
             'first_name': first_name,
             'username': username,
@@ -109,28 +98,20 @@ def register_user(user_id, first_name, username=None):
             'last_active': str(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
         }
         save_users_db(users)
-        return True  # Новый пользователь
+        return True
     else:
-        # Обновляем данные существующего
         users[user_key]['last_active'] = str(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
         if username and username != users[user_key].get('username'):
             users[user_key]['username'] = username
         save_users_db(users)
-        return False  # Существующий пользователь
+        return False
 
 def get_all_users():
-    """Возвращает список всех пользователей"""
-    users = load_users_db()
-    return users
+    return load_users_db()
 
 def get_users_count():
-    """Возвращает количество пользователей"""
-    users = load_users_db()
-    return len(users)
+    return len(load_users_db())
 
-# ==========================================
-# ===== РАБОТА СО СОСТОЯНИЕМ ПОЛЬЗОВАТЕЛЕЙ =====
-# ==========================================
 def load_user_state():
     if os.path.exists(USER_STATE_FILE):
         try:
@@ -146,7 +127,6 @@ def save_user_state(state):
 
 def get_next_photo_for_user(user_id):
     all_photos = load_photo_db()
-    
     if not all_photos:
         return None
     
@@ -156,10 +136,7 @@ def get_next_photo_for_user(user_id):
     if user_key not in state:
         shuffled = all_photos.copy()
         random.shuffle(shuffled)
-        state[user_key] = {
-            'photo_queue': shuffled,
-            'photo_index': 0
-        }
+        state[user_key] = {'photo_queue': shuffled, 'photo_index': 0}
         save_user_state(state)
         return shuffled[0] if shuffled else None
     
@@ -177,12 +154,10 @@ def get_next_photo_for_user(user_id):
     photo_data = photo_queue[photo_index]
     state[user_key]['photo_index'] = photo_index + 1
     save_user_state(state)
-    
     return photo_data
 
 def get_next_caption_for_user(user_id):
     all_captions = get_all_captions()
-    
     if not all_captions:
         return None
     
@@ -192,10 +167,7 @@ def get_next_caption_for_user(user_id):
     if user_key not in state:
         shuffled = all_captions.copy()
         random.shuffle(shuffled)
-        state[user_key] = {
-            'caption_queue': shuffled,
-            'caption_index': 0
-        }
+        state[user_key] = {'caption_queue': shuffled, 'caption_index': 0}
         save_user_state(state)
         return shuffled[0] if shuffled else None
     
@@ -213,7 +185,6 @@ def get_next_caption_for_user(user_id):
     caption = caption_queue[caption_index]
     state[user_key]['caption_index'] = caption_index + 1
     save_user_state(state)
-    
     return caption
 
 def reset_user_state(user_id):
@@ -224,7 +195,7 @@ def reset_user_state(user_id):
         save_user_state(state)
 
 # ==========================================
-# ===== ФУНКЦИИ ДЛЯ КНОПОК =====
+# ===== КНОПКИ =====
 # ==========================================
 def get_next_button():
     keyboard = InlineKeyboardMarkup()
@@ -239,21 +210,19 @@ def get_start_button():
     return keyboard
 
 # ==========================================
-# ===== ДЕКОРАТОР ДЛЯ РЕГИСТРАЦИИ ПОЛЬЗОВАТЕЛЕЙ =====
+# ===== ДЕКОРАТОР ДЛЯ ТРЕКИНГА =====
 # ==========================================
 def track_user(func):
-    """Декоратор для отслеживания пользователей"""
     def wrapper(message):
         user_id = message.from_user.id
-        first_name = message.from_user.first_name
+        first_name = message.from_user.first_name or "Пользователь"
         username = message.from_user.username
         
         is_new = register_user(user_id, first_name, username)
         
-        # Если это новый пользователь и не админ — уведомляем админа
         if is_new and user_id != ADMIN_ID:
             try:
-                bot = telebot.TeleBot(TOKEN)  # временно создаём бота для уведомления
+                bot = telebot.TeleBot(TOKEN)
                 bot.send_message(
                     ADMIN_ID,
                     f"🆕 **Новый пользователь!**\n\n"
@@ -270,9 +239,6 @@ def track_user(func):
         return func(message)
     return wrapper
 
-# ==========================================
-# ===== ЛОГИРОВАНИЕ ДЛЯ АДМИНА =====
-# ==========================================
 def send_log_to_admin(bot_instance, message):
     try:
         user_id = message.from_user.id
@@ -312,12 +278,11 @@ def send_log_to_admin(bot_instance, message):
         print(f"Ошибка отправки лога: {e}")
 
 # ==========================================
-# ===== ФУНКЦИЯ ЗАПУСКА БОТА =====
+# ===== ОСНОВНЫЕ КОМАНДЫ =====
 # ==========================================
 def run_bot():
     bot = telebot.TeleBot(TOKEN)
 
-    # ===== КОМАНДА /nullares (с отслеживанием) =====
     @bot.message_handler(commands=['nullares'])
     @track_user
     def send_random_photo(message):
@@ -353,7 +318,6 @@ def run_bot():
         except Exception as e:
             bot.reply_to(message, "гнию как нимб на иконах")
 
-    # ===== КОМАНДА /start (с отслеживанием) =====
     @bot.message_handler(commands=['start', 'help'])
     @track_user
     def send_welcome(message):
@@ -363,7 +327,6 @@ def run_bot():
             reply_markup=get_start_button()
         )
 
-    # ===== КОМАНДА /reset =====
     @bot.message_handler(commands=['reset'])
     @track_user
     def reset_user_queue(message):
@@ -371,7 +334,6 @@ def run_bot():
         reset_user_state(user_id)
         bot.reply_to(message, "🔄 Очередь фото и подписей сброшена!")
 
-    # ===== КОМАНДА /users (ТОЛЬКО ДЛЯ АДМИНА) =====
     @bot.message_handler(commands=['users'])
     def show_users(message):
         if message.from_user.id != ADMIN_ID:
@@ -384,12 +346,9 @@ def run_bot():
             bot.reply_to(message, "📭 Пока нет пользователей.")
             return
         
-        # Сортируем по дате первого обращения (новые сверху)
         sorted_users = sorted(users.items(), key=lambda x: x[1]['first_seen'], reverse=True)
-        
         total = len(sorted_users)
         
-        # Показываем первых 20 пользователей
         users_list = []
         for i, (user_id, data) in enumerate(sorted_users[:20], 1):
             name = data.get('first_name', 'Неизвестно')
@@ -405,7 +364,6 @@ def run_bot():
         
         users_text = "\n\n".join(users_list)
         
-        # Отправляем список
         bot.send_message(
             message.chat.id,
             f"👥 **СПИСОК ПОЛЬЗОВАТЕЛЕЙ** ({total} шт.)\n\n"
@@ -414,9 +372,7 @@ def run_bot():
             parse_mode='Markdown'
         )
         
-        # Если пользователей > 20, предлагаем скачать полный список
         if total > 20:
-            # Создаём файл со всеми пользователями
             all_users_text = "ID | Имя | Юзернейм | Первое обращение\n"
             all_users_text += "-" * 60 + "\n"
             for user_id, data in sorted(users.items(), key=lambda x: x[1]['first_seen'], reverse=True):
@@ -425,7 +381,6 @@ def run_bot():
                 first_seen = data.get('first_seen', 'неизвестно')
                 all_users_text += f"{user_id} | {name} | @{username} | {first_seen}\n"
             
-            # Сохраняем во временный файл и отправляем
             with open('users_list.txt', 'w', encoding='utf-8') as f:
                 f.write(all_users_text)
             
@@ -438,7 +393,6 @@ def run_bot():
             
             os.remove('users_list.txt')
 
-    # ===== КОМАНДА /menu =====
     @bot.message_handler(commands=['menu'])
     def show_menu(message):
         if message.from_user.id != ADMIN_ID:
@@ -454,14 +408,14 @@ def run_bot():
         btn_del_caption = InlineKeyboardButton("🗑️ Удалить подпись", callback_data="del_caption")
         btn_list_captions = InlineKeyboardButton("📋 Список подписей", callback_data="list_captions")
         btn_stats = InlineKeyboardButton("📊 Статистика", callback_data="stats")
-        btn_users = InlineKeyboardButton("👥 Пользователи", callback_data="users")  # Новая кнопка
+        btn_users = InlineKeyboardButton("👥 Пользователи", callback_data="users")
         
         keyboard.add(btn_add_photo, btn_del_photo)
         keyboard.add(btn_list_photos)
         keyboard.add(btn_add_caption, btn_del_caption)
         keyboard.add(btn_list_captions)
         keyboard.add(btn_stats)
-        keyboard.add(btn_users)  # Добавляем кнопку
+        keyboard.add(btn_users)
         
         bot.reply_to(
             message,
@@ -471,7 +425,6 @@ def run_bot():
             parse_mode='Markdown'
         )
 
-    # ===== КОМАНДА /addcaption =====
     @bot.message_handler(commands=['addcaption'])
     def add_caption_command(message):
         if message.from_user.id != ADMIN_ID:
@@ -494,7 +447,6 @@ def run_bot():
             f"📊 Всего подписей: {len(db)}"
         )
 
-    # ===== ОБРАБОТЧИК ФОТО (с отслеживанием) =====
     @bot.message_handler(content_types=['photo'])
     @track_user
     def handle_photo(message):
@@ -530,7 +482,6 @@ def run_bot():
         send_log_to_admin(bot, message)
         bot.reply_to(message, "☣️краткой мздою вздавай")
 
-    # ===== ОБРАБОТЧИК ТЕКСТА =====
     @bot.message_handler(func=lambda message: True, content_types=['text'])
     @track_user
     def handle_text(message):
@@ -542,21 +493,33 @@ def run_bot():
         send_log_to_admin(bot, message)
         bot.reply_to(message, "☣️краткой мздою вздавай")
 
-    # ===== ОБРАБОТЧИКИ КНОПОК =====
+    # ==========================================
+    # ===== КНОПКИ =====
+    # ==========================================
+    def create_fake_message(chat_id, user_id, first_name="Пользователь", username=None, text=None):
+        class FakeMessage:
+            pass
+        fake = FakeMessage()
+        fake.chat = type('obj', (object,), {'id': chat_id})
+        fake.from_user = type('obj', (object,), {
+            'id': user_id,
+            'first_name': first_name,
+            'username': username
+        })
+        if text:
+            fake.text = text
+        return fake
+
     @bot.callback_query_handler(func=lambda call: call.data == "start_photo")
     def handle_start_photo(call):
         bot.answer_callback_query(call.id)
-        # Регистрируем пользователя при нажатии кнопки
         user_id = call.from_user.id
-        first_name = call.from_user.first_name
+        first_name = call.from_user.first_name or "Пользователь"
         username = call.from_user.username
+        
         register_user(user_id, first_name, username)
         
-        class FakeMessage:
-            def __init__(self, chat_id, user_id):
-                self.chat = type('obj', (object,), {'id': chat_id})
-                self.from_user = type('obj', (object,), {'id': user_id})
-        fake_msg = FakeMessage(call.message.chat.id, call.from_user.id)
+        fake_msg = create_fake_message(call.message.chat.id, user_id, first_name, username)
         send_random_photo(fake_msg)
 
     @bot.callback_query_handler(func=lambda call: call.data == "next_photo")
@@ -564,8 +527,7 @@ def run_bot():
         user_id = call.from_user.id
         bot.answer_callback_query(call.id)
         
-        # Регистрируем пользователя при нажатии кнопки
-        first_name = call.from_user.first_name
+        first_name = call.from_user.first_name or "Пользователь"
         username = call.from_user.username
         register_user(user_id, first_name, username)
         
@@ -599,7 +561,6 @@ def run_bot():
         except Exception as e:
             bot.send_message(call.message.chat.id, "гнию как нимб на иконах")
 
-    # ===== ОБРАБОТЧИК КНОПОК МЕНЮ =====
     @bot.callback_query_handler(func=lambda call: call.data not in ["next_photo", "start_photo"])
     def handle_menu_buttons(call):
         if call.from_user.id != ADMIN_ID:
@@ -608,16 +569,15 @@ def run_bot():
         
         action = call.data
         
-        # ===== НОВАЯ КНОПКА ПОЛЬЗОВАТЕЛИ =====
         if action == "users":
             bot.answer_callback_query(call.id)
-            # Вызываем команду /users
-            class FakeMessage:
-                def __init__(self, chat_id, user_id):
-                    self.chat = type('obj', (object,), {'id': chat_id})
-                    self.from_user = type('obj', (object,), {'id': user_id})
-                    self.text = '/users'
-            fake_msg = FakeMessage(call.message.chat.id, ADMIN_ID)
+            fake_msg = create_fake_message(
+                call.message.chat.id, 
+                ADMIN_ID, 
+                call.from_user.first_name or "Админ", 
+                call.from_user.username,
+                '/users'
+            )
             show_users(fake_msg)
             return
         
@@ -894,7 +854,7 @@ def run_bot():
         print(f"❌ Ошибка в polling: {e}")
 
 # ==========================================
-# ===== FLASK РОУТЫ =====
+# ===== FLASK =====
 # ==========================================
 @app.route('/')
 def index():
