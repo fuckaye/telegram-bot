@@ -50,12 +50,6 @@ def add_photo_to_db(filename):
     })
     save_photo_db(db)
 
-def get_random_photo():
-    db = load_photo_db()
-    if not db:
-        return None
-    return random.choice(db)
-
 # ==========================================
 # ===== РАБОТА С БАЗОЙ ПОДПИСЕЙ =====
 # ==========================================
@@ -100,6 +94,45 @@ def save_user_state(state):
     with open(USER_STATE_FILE, 'w', encoding='utf-8') as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
+# ===== ОЧЕРЕДЬ ФОТО ДЛЯ ПОЛЬЗОВАТЕЛЯ =====
+def get_next_photo_for_user(user_id):
+    """Возвращает следующее фото для пользователя (без повторов)"""
+    all_photos = load_photo_db()
+    
+    if not all_photos:
+        return None
+    
+    state = load_user_state()
+    user_key = str(user_id)
+    
+    if user_key not in state:
+        shuffled = all_photos.copy()
+        random.shuffle(shuffled)
+        state[user_key] = {
+            'photo_queue': shuffled,
+            'photo_index': 0
+        }
+        save_user_state(state)
+        return shuffled[0] if shuffled else None
+    
+    photo_queue = state[user_key].get('photo_queue', [])
+    photo_index = state[user_key].get('photo_index', 0)
+    
+    if not photo_queue or photo_index >= len(photo_queue):
+        shuffled = all_photos.copy()
+        random.shuffle(shuffled)
+        state[user_key]['photo_queue'] = shuffled
+        state[user_key]['photo_index'] = 0
+        save_user_state(state)
+        return shuffled[0] if shuffled else None
+    
+    photo_data = photo_queue[photo_index]
+    state[user_key]['photo_index'] = photo_index + 1
+    save_user_state(state)
+    
+    return photo_data
+
+# ===== ОЧЕРЕДЬ ПОДПИСЕЙ ДЛЯ ПОЛЬЗОВАТЕЛЯ =====
 def get_next_caption_for_user(user_id):
     all_captions = get_all_captions()
     
@@ -113,25 +146,25 @@ def get_next_caption_for_user(user_id):
         shuffled = all_captions.copy()
         random.shuffle(shuffled)
         state[user_key] = {
-            'queue': shuffled,
-            'index': 0
+            'caption_queue': shuffled,
+            'caption_index': 0
         }
         save_user_state(state)
         return shuffled[0] if shuffled else None
     
-    queue = state[user_key].get('queue', [])
-    index = state[user_key].get('index', 0)
+    caption_queue = state[user_key].get('caption_queue', [])
+    caption_index = state[user_key].get('caption_index', 0)
     
-    if not queue or index >= len(queue):
+    if not caption_queue or caption_index >= len(caption_queue):
         shuffled = all_captions.copy()
         random.shuffle(shuffled)
-        state[user_key]['queue'] = shuffled
-        state[user_key]['index'] = 0
+        state[user_key]['caption_queue'] = shuffled
+        state[user_key]['caption_index'] = 0
         save_user_state(state)
         return shuffled[0] if shuffled else None
     
-    caption = queue[index]
-    state[user_key]['index'] = index + 1
+    caption = caption_queue[caption_index]
+    state[user_key]['caption_index'] = caption_index + 1
     save_user_state(state)
     
     return caption
@@ -148,13 +181,13 @@ def reset_user_state(user_id):
 # ==========================================
 def get_next_button():
     keyboard = InlineKeyboardMarkup()
-    btn = InlineKeyboardButton("я не знаю чего мне от тебя надо", callback_data="next_photo")
+    btn = InlineKeyboardButton("гнию и чахну", callback_data="next_photo")
     keyboard.add(btn)
     return keyboard
 
 def get_start_button():
     keyboard = InlineKeyboardMarkup()
-    btn = InlineKeyboardButton("🚀 Получить фото", callback_data="start_photo")
+    btn = InlineKeyboardButton("грязь", callback_data="start_photo")
     keyboard.add(btn)
     return keyboard
 
@@ -162,7 +195,6 @@ def get_start_button():
 # ===== ЛОГИРОВАНИЕ ДЛЯ АДМИНА =====
 # ==========================================
 def send_log_to_admin(bot_instance, message):
-    """Отправляет лог сообщения админу"""
     try:
         user_id = message.from_user.id
         user_name = message.from_user.first_name
@@ -206,12 +238,11 @@ def send_log_to_admin(bot_instance, message):
 def run_bot():
     bot = telebot.TeleBot(TOKEN)
 
-    # ===== КОМАНДА /nullares =====
     @bot.message_handler(commands=['nullares'])
     def send_random_photo(message):
         user_id = message.from_user.id
         
-        photo_data = get_random_photo()
+        photo_data = get_next_photo_for_user(user_id)
         
         if not photo_data:
             bot.reply_to(message, "📵")
@@ -241,7 +272,6 @@ def run_bot():
         except Exception as e:
             bot.reply_to(message, "гнию как нимб на иконах")
 
-    # ===== КОМАНДА /start =====
     @bot.message_handler(commands=['start', 'help'])
     def send_welcome(message):
         bot.send_message(
@@ -250,14 +280,12 @@ def run_bot():
             reply_markup=get_start_button()
         )
 
-    # ===== КОМАНДА /reset =====
     @bot.message_handler(commands=['reset'])
     def reset_user_queue(message):
         user_id = message.from_user.id
         reset_user_state(user_id)
-        bot.reply_to(message, "🔄 Очередь подписей сброшена! Теперь подписи пойдут по новому кругу.")
+        bot.reply_to(message, "🔄 Очередь фото и подписей сброшена!")
 
-    # ===== КОМАНДА /menu (ТОЛЬКО ДЛЯ АДМИНА) =====
     @bot.message_handler(commands=['menu'])
     def show_menu(message):
         if message.from_user.id != ADMIN_ID:
@@ -265,7 +293,6 @@ def run_bot():
             return
         
         keyboard = InlineKeyboardMarkup(row_width=2)
-        
         btn_add_photo = InlineKeyboardButton("📸 Добавить фото", callback_data="add_photo")
         btn_del_photo = InlineKeyboardButton("🗑️ Удалить фото", callback_data="del_photo")
         btn_list_photos = InlineKeyboardButton("📋 Список фото", callback_data="list_photos")
@@ -288,7 +315,6 @@ def run_bot():
             parse_mode='Markdown'
         )
 
-    # ===== КОМАНДА /addcaption =====
     @bot.message_handler(commands=['addcaption'])
     def add_caption_command(message):
         if message.from_user.id != ADMIN_ID:
@@ -311,7 +337,6 @@ def run_bot():
             f"📊 Всего подписей: {len(db)}"
         )
 
-    # ===== ОБРАБОТЧИК ФОТО (только админ) =====
     @bot.message_handler(content_types=['photo'])
     def handle_photo(message):
         if message.from_user.id == ADMIN_ID:
@@ -346,7 +371,6 @@ def run_bot():
         send_log_to_admin(bot, message)
         bot.reply_to(message, "☣️краткой мздою вздавай")
 
-    # ===== ОБРАБОТЧИК ТЕКСТА =====
     @bot.message_handler(func=lambda message: True, content_types=['text'])
     def handle_text(message):
         if message.text and message.text.startswith('/'):
@@ -357,9 +381,6 @@ def run_bot():
         send_log_to_admin(bot, message)
         bot.reply_to(message, "☣️краткой мздою вздавай")
 
-    # ==========================================
-    # ===== ОБРАБОТЧИКИ КНОПОК =====
-    # ==========================================
     @bot.callback_query_handler(func=lambda call: call.data == "start_photo")
     def handle_start_photo(call):
         bot.answer_callback_query(call.id)
@@ -372,13 +393,38 @@ def run_bot():
 
     @bot.callback_query_handler(func=lambda call: call.data == "next_photo")
     def handle_next_photo(call):
+        user_id = call.from_user.id
         bot.answer_callback_query(call.id)
-        class FakeMessage:
-            def __init__(self, chat_id, user_id):
-                self.chat = type('obj', (object,), {'id': chat_id})
-                self.from_user = type('obj', (object,), {'id': user_id})
-        fake_msg = FakeMessage(call.message.chat.id, call.from_user.id)
-        send_random_photo(fake_msg)
+        
+        photo_data = get_next_photo_for_user(user_id)
+        
+        if not photo_data:
+            bot.send_message(call.message.chat.id, "📵")
+            return
+        
+        filepath = os.path.join(PHOTO_FOLDER, photo_data['filename'])
+        
+        if not os.path.exists(filepath):
+            bot.send_message(call.message.chat.id, "📵")
+            db = load_photo_db()
+            db = [p for p in db if p['filename'] != photo_data['filename']]
+            save_photo_db(db)
+            return
+        
+        random_caption = get_next_caption_for_user(user_id)
+        if not random_caption:
+            random_caption = "📵"
+        
+        try:
+            with open(filepath, 'rb') as photo:
+                bot.send_photo(
+                    call.message.chat.id, 
+                    photo, 
+                    caption=random_caption,
+                    reply_markup=get_next_button()
+                )
+        except Exception as e:
+            bot.send_message(call.message.chat.id, "гнию как нимб на иконах")
 
     @bot.callback_query_handler(func=lambda call: call.data not in ["next_photo", "start_photo"])
     def handle_menu_buttons(call):
@@ -650,9 +696,8 @@ def run_bot():
                 parse_mode='Markdown'
             )
 
-    # ===== ЗАПУСК =====
     try:
-        print("...")
+        print("🤖 Бот запущен и слушает сообщения...")
         bot.polling(none_stop=True, interval=0)
     except Exception as e:
         print(f"❌ Ошибка в polling: {e}")
@@ -673,7 +718,7 @@ def health():
 # ==========================================
 if __name__ == '__main__':
     print("=" * 50)
-    print("🚀 БОТ-ГАЛЕРЕЯ ЗАПУЩЕН НА RENDER!")
+    print("🚀 БОТ-ГАЛЕРЕЯ ЗАПУЩЕН НА RAILWAY!")
     print("=" * 50)
     print(f"👑 Админ ID: {ADMIN_ID}")
     print(f"📊 Фото: {len(load_photo_db())}")
@@ -683,11 +728,9 @@ if __name__ == '__main__':
     print("📌 Запуск Flask на порту: " + os.environ.get('PORT', '5000'))
     print("=" * 50)
     
-    # Запускаем бота в отдельном потоке
     thread = threading.Thread(target=run_bot)
     thread.daemon = True
     thread.start()
     
-    # Запускаем Flask
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
